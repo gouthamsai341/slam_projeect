@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Accessibility Helper</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd"></script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #000; color: #0f0; text-align: center; margin: 0; padding: 20px; }
+        #video-container { position: relative; display: inline-block; margin-top: 10px; border: 4px solid #333; border-radius: 15px; overflow: hidden; background: #111; }
+        video { display: block; width: 640px; height: 480px; }
+        canvas { position: absolute; top: 0; left: 0; z-index: 10; }
+        #status-bar { background: #222; padding: 15px; font-size: 1.2rem; border-bottom: 2px solid #0f0; margin-bottom: 20px; }
+        #big-label { font-size: 4rem; font-weight: bold; background: #111; padding: 20px; margin: 20px auto; width: 80%; border: 3px dashed #0f0; border-radius: 15px; text-transform: uppercase; min-height: 80px; }
+        .loading { color: orange; animation: blink 1s infinite; }
+        @keyframes blink { 50% { opacity: 0.5; } }
+    </style>
+</head>
+<body>
+  <h1 style="text-align: left; padding: 10px; ">A-EYE  </h1>
+    <div id="status-bar">A-EYE <span id="status" class="loading">Initializing...</span></div>
+    
+    <div id="video-container">
+        <video id="webcam" autoplay muted playsinline></video>
+        <canvas id="canvas"></canvas>
+    </div>
+
+    <div id="big-label">Waiting...</div>
+
+    <script>
+        const video = document.getElementById('webcam');
+        const canvas = document.getElementById('canvas');
+        const statusText = document.getElementById('status');
+        const bigLabel = document.getElementById('big-label');
+        const ctx = canvas.getContext('2d');
+
+        let model = undefined;
+        let lastSpoken = '';
+
+        // Function to speak text
+        function speak(text) {
+            if ('speechSynthesis' in window) {
+                const utterance = new SpeechSynthesisUtterance(text);
+                speechSynthesis.speak(utterance);
+            }
+        }
+
+        // 1. Setup Camera
+        async function initCamera() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ 
+                    video: { width: 640, height: 480 }, 
+                    audio: false 
+                });
+                video.srcObject = stream;
+                return new Promise((resolve) => {
+                    video.onloadedmetadata = () => {
+                        canvas.width = video.videoWidth;
+                        canvas.height = video.videoHeight;
+                        resolve();
+                    };
+                });
+            } catch (err) {
+                statusText.innerText = "Error: Camera Access Denied! Use HTTPS.";
+                statusText.className = "";
+                console.error(err);
+            }
+        }
+
+        // 2. Detection Loop
+        async function predict() {
+            const predictions = await model.detect(video);
+            
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            if (predictions.length > 0) {
+                // Highlighting the first (most confident) object for DHH users
+                const mainObj = predictions[0];
+                bigLabel.innerText = mainObj.class;
+                
+                // Speak the object if it's new
+                if (mainObj.class !== lastSpoken) {
+                    speak(mainObj.class);
+                    lastSpoken = mainObj.class;
+                }
+                
+                predictions.forEach(p => {
+                    // Draw Box
+                    ctx.strokeStyle = "#0f0";
+                    ctx.lineWidth = 4;
+                    ctx.strokeRect(p.bbox[0], p.bbox[1], p.bbox[2], p.bbox[3]);
+                    
+                    // Draw Label inside Canvas
+                    ctx.fillStyle = "#0f0";
+                    ctx.font = "18px Arial";
+                    ctx.fillText(p.class.toUpperCase(), p.bbox[0], p.bbox[1] > 20 ? p.bbox[1] - 10 : 20);
+                });
+            } else {
+                bigLabel.innerText = "Searching...";
+            }
+
+            requestAnimationFrame(predict);
+        }
+
+        // 3. Start App
+        async function start() {
+            statusText.innerText = "Loading AI Brain (please wait)...";
+            model = await cocoSsd.load();
+            statusText.innerText = "AI Ready! Setting up Camera...";
+            
+            await initCamera();
+            statusText.innerText = "System Online";
+            statusText.className = "";
+            predict();
+        }
+
+        start();
+    </script>
+</body>
+</html>

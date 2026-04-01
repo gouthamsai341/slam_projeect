@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>A-EYE Web: AI Vision Assistant</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd"></script>
+
+    <style>
+        body {
+            margin: 0;
+            background-color: #121212;
+            color: white;
+            font-family: 'Segoe UI', sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        header {
+            text-align: center;
+            padding: 20px;
+            background: #1f1f1f;
+            width: 100%;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+        }
+
+        #video-container {
+            position: relative;
+            margin: 20px;
+            border-radius: 15px;
+            border: 5px solid #00e676;
+            overflow: hidden;
+            background: #000;
+            max-width: 90%;
+        }
+
+        video {
+            display: block;
+            width: 100%;
+            height: auto;
+        }
+
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 10;
+        }
+
+        #info-panel {
+            text-align: center;
+            max-width: 600px;
+            padding: 20px;
+        }
+
+        #detected-text {
+            font-size: 2.5rem;
+            font-weight: bold;
+            color: #00e676;
+            text-transform: uppercase;
+            margin: 10px 0;
+            min-height: 60px;
+        }
+
+        .status {
+            font-size: 1rem;
+            color: #bbb;
+        }
+
+        button {
+            background-color: #00e676;
+            color: black;
+            border: none;
+            padding: 15px 30px;
+            font-size: 1.2rem;
+            font-weight: bold;
+            border-radius: 50px;
+            cursor: pointer;
+            transition: transform 0.2s;
+            margin-top: 10px;
+        }
+
+        button:hover {
+            transform: scale(1.05);
+            background-color: #00c853;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>A-EYE Web Assistant</h1>
+        <p>AI Object Detection with Audio Feedback</p>
+    </header>
+
+    <div id="video-container">
+        <video id="webcam" autoplay muted playsinline></video>
+        <canvas id="canvas"></canvas>
+    </div>
+
+    <div id="info-panel">
+        <div class="status" id="status">Loading AI Brain...</div>
+        <div id="detected-text">Initializing...</div>
+        <button id="start-btn">ENABLE AUDIO FEEDBACK</button>
+        <p style="font-size: 0.8rem; color: #777; margin-top:15px;">Note: Browser requires a click to allow speech.</p>
+    </div>
+
+    <script>
+        const video = document.getElementById('webcam');
+        const canvas = document.getElementById('canvas');
+        const statusMsg = document.getElementById('status');
+        const labelText = document.getElementById('detected-text');
+        const startBtn = document.getElementById('start-btn');
+        const ctx = canvas.getContext('2d');
+
+        let model = undefined;
+        let lastSpoken = "";
+        let audioEnabled = false;
+
+        // Function to speak the object name
+        function speak(text) {
+            if (!audioEnabled || text === lastSpoken || text === "Scanning...") return;
+            
+            // Stop current speech to avoid overlap
+            window.speechSynthesis.cancel();
+            
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.rate = 1.0;
+            window.speechSynthesis.speak(utterance);
+            lastSpoken = text;
+        }
+
+        // Enable audio on user click (Browser safety requirement)
+        startBtn.addEventListener('click', () => {
+            audioEnabled = true;
+            startBtn.innerText = "AUDIO IS LIVE";
+            startBtn.style.backgroundColor = "#ff5252";
+            speak("Audio system active. I am ready to see.");
+        });
+
+        // Setup Webcam
+        async function setupCamera() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: "user" },
+                    audio: false
+                });
+                video.srcObject = stream;
+                return new Promise((resolve) => {
+                    video.onloadedmetadata = () => {
+                        canvas.width = video.videoWidth;
+                        canvas.height = video.videoHeight;
+                        resolve();
+                    };
+                });
+            } catch (e) {
+                statusMsg.innerText = "Error: Camera access denied.";
+                labelText.innerText = "Please allow camera.";
+            }
+        }
+
+        // Run detection
+        async function detect() {
+            const predictions = await model.detect(video);
+
+            // Clear previous drawings
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            if (predictions.length > 0) {
+                const topObject = predictions[0].class;
+                labelText.innerText = topObject;
+                speak(topObject);
+
+                predictions.forEach(prediction => {
+                    // Draw bounding box
+                    ctx.strokeStyle = "#00e676";
+                    ctx.lineWidth = 4;
+                    ctx.strokeRect(...prediction.bbox);
+
+                    // Draw label on canvas
+                    ctx.fillStyle = "#00e676";
+                    ctx.font = "20px Arial";
+                    ctx.fillText(
+                        `${prediction.class} (${Math.round(prediction.score * 100)}%)`,
+                        prediction.bbox[0],
+                        prediction.bbox[1] > 20 ? prediction.bbox[1] - 5 : 10
+                    );
+                });
+            } else {
+                labelText.innerText = "Scanning...";
+            }
+
+            requestAnimationFrame(detect);
+        }
+
+        // Initialize App
+        async function main() {
+            statusMsg.innerText = "Loading AI Model (COCO-SSD)...";
+            model = await cocoSsd.load();
+            statusMsg.innerText = "Model Loaded. Starting Camera...";
+            
+            await setupCamera();
+            statusMsg.innerText = "System Online";
+            detect();
+        }
+
+        main();
+    </script>
+</body>
+</html>
